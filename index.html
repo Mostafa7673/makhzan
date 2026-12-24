@@ -287,7 +287,7 @@ const waBill=e=>{const p=parties[e.party];return waUrl(p?.phone,[`أهلا${p&&n
 const waDebt=id=>waUrl(parties[id].phone,`أهلا ${parties[id].name}،\nبنفكرك إن باقي عليك ${m(M.bal[id])} عند ${shop.name||'المحل'}.\nشكرا لتعاملك معانا`);
 const pref=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{return null}};
 
-const VER='15';
+const VER='16';
 /* ---------- جهات الاتصال: لصاحب المحل بس، متخزنة سطر لكل اسم ---------- */
 let ctx='',cts=[];
 const ctSet=x=>{x=x||'';if(x===ctx)return;ctx=x;cts=x.split('\n').filter(Boolean).map(l=>{const [n,p]=l.split('\t');return{n,p,k:norm(n)+' '+p}})};
@@ -359,7 +359,7 @@ const cats=()=>[...new Set(live().map(([,p])=>p.cat))].sort((a,b)=>a.localeCompa
 const live=()=>Object.entries(parts).filter(([,p])=>!p.off);
 const V={};
 function sums(){const mo=day().slice(0,7),d=day();let sm=0,bm=0,sd=0,deb=0,owe=0;
-  for(const e of M.es){if(e.void)continue;const g=e.t==='sale'?1:e.t==='sret'?-1:0,h=e.t==='buy'?1:e.t==='bret'?-1:0;
+  for(const e of M.es){if(e.void)continue;const g=e.t==='sale'?1:e.t==='sret'?-1:0,h=e.t==='buy'?1:e.t==='bret'?-1:0;if(!g&&!h)continue;
     if(e.date.slice(0,7)===mo){sm+=g*e.total;bm+=h*e.total}if(e.date===d)sd+=g*e.total}
   for(const [id,p] of Object.entries(parties)){const b=Math.max(0,M.bal[id]||0);if(p.kind==='c')deb+=b;else owe+=b}
   return{sm,bm,sd,deb,owe,n:live().length,low:live().filter(([id])=>st(id)).length}}
