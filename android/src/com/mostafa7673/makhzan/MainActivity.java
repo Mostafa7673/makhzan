@@ -1,0 +1,449 @@
+package com.mostafa7673.makhzan;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.ContentObserver;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.provider.ContactsContract;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.util.Base64;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Shows the store program from its website and gives it what a browser can't: the phone's contacts after one
+ * "allow", saving and sharing files, and printing. The page talks to the app over a message port that is sent
+ * only to the program's own address, so no other site can use it.
+ */
+public final class MainActivity extends Activity {
+    static final String ORIGIN = "https://mostafa7673.github.io";
+    static final String HOME = ORIGIN + "/makhzan/";
+    private static final int ASK_CONTACTS = 1, ASK_CAMERA = 2, PICK_FILE = 3;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private WebView web, printer;
+    private WebMessagePort port;
+    private ValueCallback<Uri[]> chosen;
+    private Uri photo;
+    private PermissionRequest cameraAsk;
+    private int contactsAsk = -1;
+    private boolean watching, photoAsk, newPage;
+    private final Runnable contactsChanged = () -> event("contacts");
+    private final ContentObserver watcher = new ContentObserver(main) {
+        @Override
+        public void onChange(boolean self) {
+            main.removeCallbacks(contactsChanged);
+            main.postDelayed(contactsChanged, 1500);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        build();
+        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    private void build() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#EDF1F7"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        s.setUserAgentString(s.getUserAgentString() + " MakhzanApp/1");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chrome());
+        web.setDownloadListener((url, agent, disposition, type, length) -> openOutside(Uri.parse(url)));
+        setContentView(web);
+    }
+
+    static boolean ours(Uri uri) {
+        return uri != null && "https".equals(uri.getScheme()) && "mostafa7673.github.io".equals(uri.getHost())
+                && uri.getPort() == -1 && uri.getPath() != null && uri.getPath().startsWith("/makhzan/")
+                && !uri.getPath().endsWith(".apk");
+    }
+
+    private boolean openOutside(Uri uri) {
+        String scheme = uri == null ? null : uri.getScheme();
+        if (!"https".equals(scheme) && !"http".equals(scheme) && !"tel".equals(scheme) && !"whatsapp".equals(scheme)) return false;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private final class Pages extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (!request.isForMainFrame() || ours(request.getUrl())) return false;
+            openOutside(request.getUrl());
+            return true;
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap icon) {
+            newPage = true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            // Moving between the program's screens also ends here, but the page and its port are still the same.
+            if (!newPage || !ours(Uri.parse(url))) return;
+            newPage = false;
+            connect();
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (!request.isForMainFrame()) return;
+            view.loadDataWithBaseURL(null, "<!DOCTYPE html><html lang=ar dir=rtl><meta name=viewport content='width=device-width'>"
+                    + "<body style='font:18px sans-serif;text-align:center;padding:30vh 24px 0;background:#edf1f7;color:#1e293b'>"
+                    + "<h2>\u0645\u0641\u064a\u0634 \u0646\u062a</h2><p>\u0634\u063a\u0651\u0644 \u0627\u0644\u0646\u062a \u0623\u0648\u0644 \u0645\u0631\u0629 \u0628\u0633\u060c \u0648\u0628\u0639\u062f\u0647\u0627 \u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062c \u0628\u064a\u0641\u062a\u062d \u0645\u0646 \u063a\u064a\u0631 \u0646\u062a.</p>"
+                    + "<a href='" + HOME + "' style='display:inline-block;margin-top:16px;padding:14px 32px;border-radius:12px;background:#2563eb;color:#fff;text-decoration:none'>\u062c\u0631\u0628 \u062a\u0627\u0646\u064a</a>",
+                    "text/html", "utf-8", null);
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view != web) return true;
+            port = null;
+            web.destroy();
+            build();
+            web.loadUrl(HOME);
+            return true;
+        }
+    }
+
+    private final class Chrome extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            boolean video = false;
+            for (String r : request.getResources()) video |= PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r);
+            Uri from = request.getOrigin();
+            if (!video || !"https".equals(from.getScheme()) || !"mostafa7673.github.io".equals(from.getHost())) {
+                request.deny();
+            } else if (has(Manifest.permission.CAMERA)) {
+                request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            } else {
+                if (cameraAsk != null) cameraAsk.deny();
+                cameraAsk = request;
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, ASK_CAMERA);
+            }
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (chosen != null) chosen.onReceiveValue(null);
+            chosen = callback;
+            String[] types = params.getAcceptTypes();
+            boolean image = types != null && types.length > 0 && types[0].startsWith("image/");
+            // The CAMERA permission is in the manifest, so the camera app may only be opened once it is granted.
+            if (image && params.isCaptureEnabled() && !has(Manifest.permission.CAMERA)) {
+                photoAsk = true;
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, ASK_CAMERA);
+            } else {
+                choose(image, params.isCaptureEnabled());
+            }
+            return true;
+        }
+    }
+
+    /** Opens the camera for a new photo, or the phone's file list. */
+    private void choose(boolean image, boolean capture) {
+        photo = null;
+        if (image && capture) {
+            try {
+                File f = Files.file(this, "photo-" + System.currentTimeMillis() + ".jpg");
+                f.createNewFile();
+                photo = Files.uri(f);
+            } catch (IOException e) {
+                photo = null;
+            }
+        }
+        Intent intent;
+        if (photo != null) {
+            intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("", photo));
+        } else {
+            intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+        }
+        try {
+            startActivityForResult(intent, PICK_FILE);
+        } catch (RuntimeException e) {
+            if (chosen != null) chosen.onReceiveValue(null);
+            chosen = null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != PICK_FILE || chosen == null) return;
+        Uri uri = result != RESULT_OK ? null : photo != null ? photo : data == null ? null : data.getData();
+        chosen.onReceiveValue(uri == null ? null : new Uri[]{uri});
+        chosen = null;
+        photo = null;
+    }
+
+    private boolean has(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        if (code == ASK_CAMERA && photoAsk) {
+            photoAsk = false;
+            if (chosen != null) choose(true, ok);
+        } else if (code == ASK_CAMERA && cameraAsk != null) {
+            if (ok) cameraAsk.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            else cameraAsk.deny();
+            cameraAsk = null;
+        } else if (code == ASK_CONTACTS && contactsAsk >= 0) {
+            int id = contactsAsk;
+            contactsAsk = -1;
+            if (ok) sendContacts(id);
+            else reply(id, false, "never", results.length > 0 && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS));
+        }
+    }
+
+    /* ---------- The page and the app ---------- */
+
+    private void connect() {
+        if (port != null) port.close();
+        WebMessagePort[] ends = web.createWebMessageChannel();
+        port = ends[0];
+        port.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override
+            public void onMessage(WebMessagePort from, WebMessage message) {
+                try {
+                    JSONObject m = new JSONObject(message.getData());
+                    handle(m.optInt("id", -1), m.optString("f"), m);
+                } catch (JSONException e) {
+                    // Not one of our messages.
+                }
+            }
+        });
+        web.postWebMessage(new WebMessage("mkz", new WebMessagePort[]{ends[1]}), Uri.parse(ORIGIN));
+        watch();
+    }
+
+    private void send(JSONObject message) {
+        if (port == null) return;
+        try {
+            port.postMessage(new WebMessage(message.toString()));
+        } catch (IllegalStateException e) {
+            port = null;
+        }
+    }
+
+    private void event(String name) {
+        try {
+            send(new JSONObject().put("ev", name));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void reply(int id, boolean ok, String key, Object value) {
+        try {
+            JSONObject o = new JSONObject().put("id", id).put("ok", ok);
+            if (key != null) o.put(key, value);
+            send(o);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    void handle(int id, String f, JSONObject m) {
+        switch (f) {
+            case "contacts":
+                if (has(Manifest.permission.READ_CONTACTS)) {
+                    sendContacts(id);
+                } else if (m.optBoolean("ask")) {
+                    if (contactsAsk >= 0) reply(contactsAsk, false, null, null);
+                    contactsAsk = id;
+                    requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, ASK_CONTACTS);
+                } else {
+                    reply(id, false, null, null);
+                }
+                break;
+            case "settings":
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+                reply(id, true, null, null);
+                break;
+            case "open":
+                reply(id, openOutside(Uri.parse(m.optString("url"))), null, null);
+                break;
+            case "save":
+                save(id, m.optString("name", "file"), m.optString("mime", "application/octet-stream"), m.optString("b64"), m.optBoolean("share"));
+                break;
+            case "print":
+                print(m.optString("title"), m.optString("html"));
+                reply(id, true, null, null);
+                break;
+            default:
+                reply(id, false, null, null);
+        }
+    }
+
+    private void sendContacts(int id) {
+        watch();
+        ContentResolver resolver = getContentResolver();
+        work.execute(() -> {
+            Object list;
+            try {
+                list = Contacts.read(resolver);
+            } catch (RuntimeException e) {
+                list = null;
+            }
+            Object found = list;
+            main.post(() -> reply(id, found != null, "list", found));
+        });
+    }
+
+    private void watch() {
+        if (watching || !has(Manifest.permission.READ_CONTACTS)) return;
+        getContentResolver().registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, watcher);
+        watching = true;
+    }
+
+    /** Puts the file in Downloads, or hands it to another app when the page asks to share it. */
+    private void save(int id, String name, String mime, String b64, boolean share) {
+        work.execute(() -> {
+            Uri uri = null;
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                if (!share && Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri != null) try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                        out.write(data);
+                    }
+                } else {
+                    File f = Files.file(this, name);
+                    try (OutputStream out = new FileOutputStream(f)) {
+                        out.write(data);
+                    }
+                    uri = Files.uri(f);
+                }
+            } catch (IOException | RuntimeException e) {
+                uri = null;
+            }
+            Uri done = uri;
+            boolean send = share || Build.VERSION.SDK_INT < 29;
+            main.post(() -> {
+                boolean ok = done != null;
+                if (ok && send) {
+                    Intent i = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, done).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    i.setClipData(ClipData.newRawUri("", done));
+                    try {
+                        startActivity(Intent.createChooser(i, null));
+                    } catch (RuntimeException e) {
+                        ok = false;
+                    }
+                }
+                reply(id, ok, "shared", send);
+            });
+        });
+    }
+
+    private void print(String title, String html) {
+        printer = new WebView(this);
+        printer.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                // The invoice font comes from the network, so give it a moment before the page is laid out for paper.
+                main.postDelayed(() -> {
+                    if (isFinishing() || view != printer) return;
+                    String job = title.isEmpty() ? getString(R.string.app_name) : title;
+                    ((PrintManager) getSystemService(PRINT_SERVICE)).print(job, view.createPrintDocumentAdapter(job),
+                            new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+                }, 700);
+            }
+        });
+        printer.loadDataWithBaseURL(ORIGIN, html, "text/html", "utf-8", null);
+    }
+
+    /* ---------- Phone life cycle ---------- */
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+        if (has(Manifest.permission.READ_CONTACTS)) event("contacts");
+    }
+
+    @Override
+    protected void onPause() {
+        // Behind the camera's "allow" question the page must stay awake, or it closes the scanner before the answer.
+        if (cameraAsk == null) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        web.saveState(state);
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("!!(window.appBack&&appBack())", handled -> {
+            if (!"true".equals(handled)) moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (watching) getContentResolver().unregisterContentObserver(watcher);
+        main.removeCallbacksAndMessages(null);
+        work.shutdown();
+        web.destroy();
+        super.onDestroy();
+    }
+}
