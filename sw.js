@@ -1,5 +1,5 @@
 /* Opens the app without internet: always tries the network first, so a new version is never hidden by the saved copy. */
-const C='makhzan-shell-1',SHELL=['./index.html','./fb.js','./config.js','./qr.js','./manifest.json','./icon.png'];
+const C='makhzan-shell-1',SHELL=['./index.html','./fb.js','./config.js','./qr.js','./scan.js','./zxing_reader.wasm','./manifest.json','./icon.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'no-cache'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('makhzan-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 async function netFirst(req,key,ms){const c=await caches.open(C),old=await c.match(key);
