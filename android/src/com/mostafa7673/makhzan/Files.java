@@ -27,6 +27,11 @@ public final class Files extends ContentProvider {
         return new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(file.getName()).build();
     }
 
+    static boolean ours(Uri uri) {
+        String a = uri.getAuthority();
+        return a != null && a.substring(a.indexOf('@') + 1).equals(AUTHORITY);
+    }
+
     private File find(Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
         File f = name == null || name.equals("..") ? null : file(getContext(), name);

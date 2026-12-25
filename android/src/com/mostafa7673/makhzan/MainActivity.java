@@ -3,11 +3,13 @@ package com.mostafa7673.makhzan;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
@@ -19,6 +21,7 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.PermissionRequest;
@@ -36,9 +39,11 @@ import android.webkit.WebViewClient;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -52,6 +57,7 @@ public final class MainActivity extends Activity {
     static final String ORIGIN = "https://mostafa7673.github.io";
     static final String HOME = ORIGIN + "/makhzan/";
     private static final int ASK_CONTACTS = 1, ASK_CAMERA = 2, PICK_FILE = 3;
+    private static final int MAX_SHARED = 15_000_000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
@@ -59,7 +65,9 @@ public final class MainActivity extends Activity {
     private WebMessagePort port;
     private ValueCallback<Uri[]> chosen;
     private Uri photo;
+    private String accept = "";
     private PermissionRequest cameraAsk;
+    private JSONObject shared;
     private int contactsAsk = -1;
     private boolean watching, photoAsk, newPage;
     private final Runnable contactsChanged = () -> event("contacts");
@@ -76,6 +84,65 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         build();
         if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+        if (state == null) take(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        take(intent);
+    }
+
+    /** An invoice that was shared to the program from WhatsApp or another app. It waits here until the page asks for it. */
+    private void take(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        Uri uri;
+        try {
+            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        } catch (RuntimeException e) {
+            return;
+        }
+        // Only a file that the other app hands over; never a path, which could point at this app's own files.
+        if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || Files.ours(uri)) return;
+        String type = intent.getType();
+        ContentResolver resolver = getContentResolver();
+        work.execute(() -> {
+            JSONObject found = read(resolver, uri, type);
+            main.post(() -> {
+                shared = found;
+                event("shared");
+            });
+        });
+    }
+
+    private static JSONObject read(ContentResolver resolver, Uri uri, String type) {
+        try {
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) return new JSONObject().put("err", "read");
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] part = new byte[65536];
+                for (int n; (n = in.read(part)) > 0; ) {
+                    if (out.size() + n > MAX_SHARED) return new JSONObject().put("err", "big");
+                    out.write(part, 0, n);
+                }
+                String real = resolver.getType(uri);
+                return new JSONObject().put("name", name(resolver, uri)).put("mime", real == null ? type : real)
+                        .put("b64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+            } catch (IOException | RuntimeException e) {
+                return new JSONObject().put("err", "read");
+            }
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String name(ContentResolver resolver, Uri uri) {
+        try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            return c != null && c.moveToFirst() && c.getString(0) != null ? c.getString(0) : "";
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     private void build() {
@@ -88,7 +155,7 @@ public final class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
-        s.setUserAgentString(s.getUserAgentString() + " MakhzanApp/1");
+        s.setUserAgentString(s.getUserAgentString() + " MakhzanApp/2");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener((url, agent, disposition, type, length) -> openOutside(Uri.parse(url)));
@@ -176,7 +243,8 @@ public final class MainActivity extends Activity {
             if (chosen != null) chosen.onReceiveValue(null);
             chosen = callback;
             String[] types = params.getAcceptTypes();
-            boolean image = types != null && types.length > 0 && types[0].startsWith("image/");
+            accept = types == null ? "" : String.join(",", types);
+            boolean image = accept.startsWith("image/") && !accept.contains(",");
             // The CAMERA permission is in the manifest, so the camera app may only be opened once it is granted.
             if (image && params.isCaptureEnabled() && !has(Manifest.permission.CAMERA)) {
                 photoAsk = true;
@@ -207,6 +275,8 @@ public final class MainActivity extends Activity {
             intent.setClipData(ClipData.newRawUri("", photo));
         } else {
             intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+            // Several kinds, such as a photo or a PDF. A file ending such as .json is not a kind that Android knows.
+            if (!image && accept.contains(",") && !accept.contains(".")) intent.putExtra(Intent.EXTRA_MIME_TYPES, accept.split(","));
         }
         try {
             startActivityForResult(intent, PICK_FILE);
@@ -320,6 +390,22 @@ public final class MainActivity extends Activity {
             case "save":
                 save(id, m.optString("name", "file"), m.optString("mime", "application/octet-stream"), m.optString("b64"), m.optBoolean("share"));
                 break;
+            case "shared":
+                JSONObject file = shared;
+                shared = null;
+                if (file == null) {
+                    reply(id, false, null, null);
+                    break;
+                }
+                try {
+                    send(file.put("id", id).put("ok", true));
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+                break;
+            case "view":
+                view(id, m.optString("name", "file"), m.optString("mime", "application/pdf"), m.optString("b64"));
+                break;
             case "print":
                 print(m.optString("title"), m.optString("html"));
                 reply(id, true, null, null);
@@ -382,12 +468,40 @@ public final class MainActivity extends Activity {
                     Intent i = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, done).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     i.setClipData(ClipData.newRawUri("", done));
                     try {
-                        startActivity(Intent.createChooser(i, null));
+                        // The program itself also accepts pictures, so it is left out of its own list.
+                        startActivity(Intent.createChooser(i, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+                                new ComponentName[]{new ComponentName(this, MainActivity.class)}));
                     } catch (RuntimeException e) {
                         ok = false;
                     }
                 }
                 reply(id, ok, "shared", send);
+            });
+        });
+    }
+
+    /** Opens a file, such as the PDF being checked, in the phone's own viewer. */
+    private void view(int id, String name, String mime, String b64) {
+        work.execute(() -> {
+            Uri uri;
+            try {
+                File f = Files.file(this, name);
+                try (OutputStream out = new FileOutputStream(f)) {
+                    out.write(Base64.decode(b64, Base64.DEFAULT));
+                }
+                uri = Files.uri(f);
+            } catch (IOException | RuntimeException e) {
+                uri = null;
+            }
+            Uri done = uri;
+            main.post(() -> {
+                boolean ok = done != null;
+                if (ok) try {
+                    startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(done, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                } catch (RuntimeException e) {
+                    ok = false;
+                }
+                reply(id, ok, null, null);
             });
         });
     }
