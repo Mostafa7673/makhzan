@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">مخزن وفواتير</string>
+    <string name="app_name">A&amp;M Electric</string>
     <color name="blue">#17409A</color>
     <color name="bar">#1E293B</color>
     <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
