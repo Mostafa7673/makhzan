@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 TOOLS=${TOOLS:?} KEYS=${KEYS:?} OUT=${OUT:-/tmp/apk/out} CODE=${CODE:-1}
 rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/cls" "$OUT/dex" "$OUT/assets/www"
 # The program itself goes inside the app, so it opens without internet from the first time.
-(cd .. && cp index.html fb.js config.js qr.js scan.js read.js zxing_reader.wasm manifest.json icon.png items.csv "$OUT/assets/www/")
+(cd .. && cp index.html fb.js config.js qr.js scan.js paper.js zxing_reader.wasm manifest.json icon.png items.csv "$OUT/assets/www/")
 aapt2 compile --dir res -o "$OUT/res.zip"
 aapt2 link -I "$TOOLS/android-34.jar" --manifest AndroidManifest.xml --java "$OUT/gen" --min-sdk-version 24 --target-sdk-version 34 \
   --version-code "$CODE" --version-name "$CODE.0" --auto-add-overlay -A "$OUT/assets" -o "$OUT/base.apk" "$OUT/res.zip"
