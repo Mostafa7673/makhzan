@@ -36,3 +36,58 @@ export function total(S,o,rowsOk){const eq=(a,b)=>Math.abs(a-b)<=1,T=o.total,all
   /* المجموع اللي قبل التوصيل مأكد السطور، أو الفرق أصفار بس. غير كده ممكن يكون فيه سطر ناقص، فبنسأل */
   const z=Math.log10(T/net),zeros=net>0&&Math.abs(z-Math.round(z))<1e-9;if(rowsOk&&(zeros||o.sub&&eq(o.sub,S)&&(like(T,net)||T<net/5)))return{T:r(net),disc:o.disc,ok:true,was:T,calc:r(net)};
   return{T,disc:o.disc,ok:false,calc:r(net)}}
+/* ---------- رسالة واتساب مكتوبة: كل سطر صنف وعدده وسعره. اللي مش واضح بيتعلّم عليه (sure=false) وما بيتخمنش ---------- */
+const NW={};for(const [v,l] of [[.25,'ربع'],[.5,'نص نصف'],[1,'واحد واحده'],[2,'اتنين اثنين اتنيين'],[3,'تلاته تلات تلت ثلاثه ثلاث'],[4,'اربعه اربع'],[5,'خمسه خمس'],[6,'سته ست'],[7,'سبعه سبع'],[8,'تمانيه تمنيه تمن تمان ثمانيه ثمان'],[9,'تسعه تسع'],[10,'عشره عشر'],[11,'حداشر احداشر'],[12,'اتناشر اطناشر دسته'],[13,'تلتاشر تلاتاشر'],[14,'اربعتاشر'],[15,'خمستاشر خمسطاشر'],[16,'ستاشر سطاشر'],[17,'سبعتاشر'],[18,'تمنتاشر تمانتاشر'],[19,'تسعتاشر'],[20,'عشرين'],[30,'تلاتين ثلاثين'],[40,'اربعين'],[50,'خمسين'],[60,'ستين'],[70,'سبعين'],[80,'تمانين ثمانين'],[90,'تسعين'],[100,'ميه مايه مائه'],[200,'ميتين مئتين'],[300,'تلتميه تلاتميه ثلاثمائه'],[400,'ربعميه اربعميه'],[500,'خمسميه خمسمايه'],[600,'ستميه'],[700,'سبعميه'],[800,'تمنميه تمانميه'],[900,'تسعميه'],[1000,'الف الاف تلاف'],[2000,'الفين']])for(const w of l.split(' '))NW[w]=v;
+/* "الف وتلتمية وخمسين" = 1350. بترجع القيمة وعدد الكلمات اللي اتاكلت، أو null */
+export function numWords(w,i=0){let sum=0,cur=0,k=i;for(;k<w.length;k++){let t=norm(w[k]),and=false;if(NW[t]===undefined&&t.length>2&&t[0]==='و'&&NW[t.slice(1)]!==undefined){and=true;t=t.slice(1)}let v=NW[t];if(v===undefined){if(k>i&&t==='و'&&NW[norm(w[k+1])]!==undefined)continue;break}
+  if(k>i&&!and&&norm(w[k-1])!=='و'&&!(v===1000||v===100&&cur>0&&cur<10))break;if(v===1000){sum+=(cur||1)*1000;cur=0}else if(v===100&&cur>0&&cur<10&&!and)cur*=100;else cur+=v}
+  return k>i?{v:sum+cur,n:k-i}:null}
+const QU={'لفه':'roll','لفات':'roll','لفتين':'roll2','متر':'meter','امتار':'meter','مترين':'meter2','م':'meter','كيلو':'kilo','ك':'kilo','كجم':'kilo','كيلوهات':'kilo','علبه':'box','علب':'box','علبتين':'box2','كرتونه':'carton','كراتين':'carton','كرتونتين':'carton2','قطعه':'piece','قطع':'piece','قطعتين':'piece2','حته':'piece','حتت':'piece','حتتين':'piece2','عدد':'piece','واحده':'piece','pcs':'piece'},UW={roll:'لفة',meter:'متر',kilo:'كيلو',box:'علبة',carton:'كرتونة',piece:''},
+  SPEC=/^(مم|ملم|مللي|ملي|مل|سم|سنتي|mm|cm|امبير|امبيير|امب|a|amp|وات|w|watt|حصان|hp|فولت|فلت|v|volt|فاز|فازه|خط|طرف|بول|قطب|pole|p|درجه|بوصه|انش|لينيه|ميكرو|uf|هرتز|hz|كيلووات|kw|kva|لتر|شعله|يارده|ياره|yd)$/,
+  CUR=/^(جنيه|جنيهات|جنيها|ج|جم|ج\.م|egp|le)$/,PR=/^(ب|سعر|بسعر|السعر|سعره|سعرها|والسعر|الفئه|فئه|بفئه|الواحد|الواحده|للواحد|للمتر|المتر|اللفه|للفه|الكرتونه|العلبه|القطعه|الحته|الكيلو|@)$/,SM=/^(=|يساوي|يبقي|يبقا|اجمالي|باجمالي|الاجمالي|بمجموع|كلهم|كله)$/,
+  HI=/^(السلام|سلام|عليكم|وعليكم|ورحمه|الله|وبركاته|صباح|مساء|الخير|النور|اهلا|ازيك|ازيكم|عامل|ايه|يا|باشا|هندسه|بشمهندس|معلم|ريس|كبير|حبيبي|اخويا|لو|سمحت|سمحتم|من|فضلك|عايز|عاوز|عايزه|عاوزه|عايزين|عاوزين|محتاج|محتاجه|محتاجين|منك|منكم|ابعتلي|ابعت|ابعتلنا|ابعتولي|هات|هاتلي|جهزلي|جهز|حضرلي|شكرا|متشكر|تمام|ممكن|معلش|بكره|النهارده|دلوقتي|ضروري|طلبيه|الطلبيه|طلب|الطلب|بقا|بقي|كمان|عندك|الاتي|التالي|ده|دي|دول|و|ok)$/,
+  WANT=/(^| )(عايز|عاوز|محتاج|ابعت|هات|جهز|حضر)\S*/,BOUGHT=/فاتوره (ال)?شرا|اشتري(ت|نا)|جب(ت|نا) من|المورد|وصلني من|شرا من/,SOLD=/فاتوره (ال)?بيع|بع(ت|نا) (ل|ا)|العميل|عرض سعر/,
+  NM=/^(?:فاتوره (?:شراء?|بيع) (?:من|ل|الي) |(?:السيد|الاستاذ|العميل|المورد|اسم العميل|اسم المورد|الاسم|باسم) ?[:/]? ?)(.{2,60})$/,FW=/^(ال)?(اجمالي|مجموع|توصيل|نقل|شحن|مشال|خصم|مدفوع|دفعت|واصل|وصل|باقي|متبقي|عربون|صافي|ضريبه|مصاريف)/;
+/* الأرقام الملزوقة في الوحدة (3لفة، 450ج) بتتفك، و16A و2x1 بيفضلوا زي ما هم */
+const split=t=>lat(t).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/(\d)[,،٬](?=\d{3}(\D|$))/g,'$1').replace(/(\d) ?[x×✕*] ?(?=\d)/gi,'$1×').replace(/=/g,' = ').replace(/(\d)(لف[ةهات]+|متر|م(?![\p{L}])|كيلو|كجم|علب[ةه]?|كرتون[ةه]|قطع[ةه]?|جنيه|ج(?![\p{L}])|مم|ملي|امبير|أمبير|وات|حصان|فاز)/gu,'$1 $2').replace(/(^|\s)ب ?(?=\d)/g,'$1ب ').replace(/(^|\s)[xX×] ?(?=\d)/g,'$1✕ ').replace(/[:،,]+(?=\s|$)/g,' ').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+function row(line){let w=split(line);while(w.length&&HI.test(norm(w[0])))w.shift();while(w.length&&HI.test(norm(w.at(-1)))&&norm(w.at(-1))!=='و')w.pop();if(!w.length)return null;
+  /* كل كلمة: رقم، ولا رقم مكتوب كلام، ولا كلمة عادية */
+  const T=[];for(let i=0;i<w.length;i++){const n=norm(w[i]);if(/^\d+(\.\d+)?$/.test(n)){T.push({t:w[i],v:+n});continue}const b=n.length>2&&n[0]==='ب'&&NW[n.slice(1)]!==undefined?numWords([n.slice(1),...w.slice(i+1)]):null;if(b){T.push({t:'ب',k:'pr'},{t:w.slice(i,i+b.n).join(' '),v:b.v,wd:true});i+=b.n-1;continue}const z=numWords(w,i);if(z){T.push({t:w.slice(i,i+z.n).join(' '),v:z.v,wd:true});i+=z.n-1;continue}T.push({t:w[i]})}
+  let q=0,p=0,s=0,u='',sure=true,qi=-1;const K=i=>T[i]?norm(T[i].t):'',used=new Set(),free=()=>T.map((x,i)=>i).filter(i=>T[i].v!==undefined&&!used.has(i)&&!T[i].sp);
+  /* مقاسات: 2 مم، 16 امبير، 3 فاز. ودي من الاسم */
+  T.forEach((x,i)=>{if(x.v!==undefined&&SPEC.test(K(i+1))&&!(K(i+1)==='م'))x.sp=T[i+1].sp=true;else if(x.v!==undefined&&!x.wd&&SPEC.test(K(i-1))&&!T[i-1].sp&&!(i>1&&T[i-2].v!==undefined))x.sp=true;else if(x.v!==undefined&&K(i+1)==='كيلو'&&/^(وات|فولت|w|v)/.test(K(i+2)))x.sp=T[i+1].sp=T[i+2].sp=true});
+  const un=i=>{const k=QU[K(i)];return k&&!T[i].sp?k:''};
+  for(const want of ['roll','carton','box','piece','kilo','meter']){if(q)break;for(let i=0;i<T.length&&!q;i++){const k=un(i);if(!k||k.replace('2','')!==want)continue;if(k.endsWith('2')){q=2;u=want;used.add(i);qi=i}
+    else if(K(i)==='عدد'){if(T[i+1]?.v!==undefined){q=T[i+1].v;u='';used.add(i).add(i+1);qi=i+1}}else if(T[i-1]?.v!==undefined&&!used.has(i-1)&&!T[i-1].sp){q=T[i-1].v;u=want;used.add(i).add(i-1);qi=i}}}
+  if(!q)for(let i=0;i<T.length;i++)if(/^(العدد|الكميه|كميه)$/.test(K(i))&&T[i+1]?.v!==undefined){q=T[i+1].v;used.add(i).add(i+1);qi=i+1;break}
+  /* ×3 من غير عدد قبلها يبقى العدد، ومعاها عدد يبقى السعر */
+  T.forEach((x,i)=>{if(x.t==='✕'&&T[i+1]?.v!==undefined&&!T[i+1].sp){used.add(i).add(i+1);if(!q){q=T[i+1].v;qi=i+1}else if(!p)p=T[i+1].v}});
+  for(let i=0;i<T.length;i++){if(T[i].v!==undefined||used.has(i))continue;const j=T[i+1]?.v!==undefined?i+1:PR.test(K(i+1))&&T[i+2]?.v!==undefined?i+2:-1;if(j<0||used.has(j)||T[j].sp)continue;if(SM.test(K(i))){s=T[j].v;used.add(i).add(j)}else if((PR.test(K(i))||T[i].k)&&!p){p=T[j].v;for(let x=i;x<=j;x++)used.add(x)}}
+  T.forEach((x,i)=>{if(CUR.test(K(i))){const f=T[i-1]?.v!==undefined;if(f&&!used.has(i-1)){if(!p)p=T[i-1].v;else if(!s)s=T[i-1].v;used.add(i-1)}if(f)used.add(i)}else if(PR.test(K(i))&&used.has(i-1)&&!used.has(i)&&!T[i].v&&K(i)!=='ب')used.add(i)});
+  /* 2 لفة 100 متر: المتر طول اللفة، مش سعر */
+  if(u==='roll')T.forEach((x,i)=>{if(x.v!==undefined&&!used.has(i)&&QU[K(i+1)]==='meter')x.sp=T[i+1].sp=true});
+  /* 3×150=450: عدد في سعر، مش مقاس */
+  T.forEach((x,i)=>{const z=/^(\d+(?:\.\d+)?)×(\d+(?:\.\d+)?)$/.exec(lat(x.t));if(z&&!q&&s&&Math.abs(z[1]*z[2]-s)<=.5){q=+z[1];p=+z[2];used.add(i);qi=i}});
+  /* رقمين أو تلاتة من غير كلام جنبهم: أول واحد العدد، واللي بعده السعر، والحساب بيأكد */
+  let F=free();const solid=()=>T.some((x,i)=>x.v===undefined&&!used.has(i)&&!T[i].k&&/\p{L}{2}/u.test(x.t));
+  if(!q&&F.length){const end=F.filter(i=>T.slice(i).every((x,k)=>x.v!==undefined||used.has(i+k))),l=F[0]===0?[0,...end.filter(i=>i)]:end;if(l.length){q=T[l[0]].v;used.add(l[0]);qi=l[0];if(l[1]!==undefined&&!p){p=T[l[1]].v;used.add(l[1]);if(l[2]!==undefined&&!s){s=T[l[2]].v;used.add(l[2])}sure=!!s&&Math.abs(q*p-s)<=1||l[0]===0&&l.length===2}else sure=l[0]===0||!!p}}
+  F=free();if(q&&!p&&F.length){const i=F.at(-1);if(i===T.length-1||T.slice(i+1).every((x,k)=>used.has(i+1+k))){p=T[i].v;const by=used.has(i-1);used.add(i);if(F.length>1||!by&&p<100)sure=false}}
+  if(p&&s&&q&&Math.abs(q*p-s)>1)sure=false;if(!p&&s&&q){p=Math.round(s/q*100)/100}
+  const text=T.filter((x,i)=>!used.has(i)&&!(x.k==='pr')).map(x=>x.t).join(' ').replace(/^[\s\-–—•*.)]+|[\s\-–—،,.:]+$/g,'').replace(/^و (?=\S)/,'').trim();
+  if(!solid()&&!/\d×\d/.test(text)&&!(u==='roll'&&/\d/.test(text)))return{bad:true};if(free().length)sure=false;if(!q){q=0;sure=false}
+  return{text:u==='roll'&&!/\p{L}{2}/u.test(text)?'لفة '+text:text,q,p,s,u:UW[u]||'',sure}}
+export function msg(txt){const o={from:'',to:'',phone:'',date:'',kind:'unknown',lines:[],foot:[],left:[]},all=norm(txt);let sure=true,who='';o.kind=BOUGHT.test(all)?'purchase':SOLD.test(all)||WANT.test(all)?'sale':'unknown';
+  let L=String(txt||'').replace(/\r/g,'').split('\n').map(x=>{const z=/^\s*[\[\u200e\u200f]*\s*\d{1,4}[\/\-.]\d{1,2}(?:[\/\-.]\d{1,4})?[,،]?\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[^\s\]\-:]{1,2})?\s*[\]\-–]\s*([^:]{1,60}):\s*(.*)$/u.exec(lat(x));if(z){who||=z[1].trim();return z[2]}return x}).flatMap(x=>x.split(/\s*[؛;+•]\s*|[،,](?!\d)\s*/)).flatMap(x=>{const l=lat(x).split(/\s+و ?(?=\d+(?:\.\d+)? ?(?!جني|ج )\p{L}{3})/u);return l.length>1&&l.every(y=>/\d/.test(y)&&/\p{L}{3}/u.test(y))?l:[x]}).map(x=>x.replace(/^\s*[-–—*•▪️☑️✅✔·]+\s*/u,'').trim()).filter(Boolean);
+  /* ترقيم السطور (1- 2- 3-) مش عدد */
+  const nb=L.map(x=>/^(\d{1,2})\s*[-.)\/_]\s*(?=\D)/.exec(lat(x)));if(nb.filter(Boolean).length>1){let e=1;const ok=nb.every(z=>!z||+z[1]===e++);if(ok)L=L.map((x,i)=>nb[i]?lat(x).slice(nb[i][0].length):x)}
+  for(let x of L){const n=norm(x),ph=/(?:\+?20|0)?1[0125]\d{8}(?!\d)/.exec(lat(x).replace(/(\d)[ -](?=\d)/g,'$1'));if(ph){o.phone||='0'+ph[0].replace(/^\+?20|^0/,'');x=lat(x).replace(/\+?\d[\d -]{9,}\d/,' ').replace(/(ال)?(موبايل|تليفون|رقم|رقمي|واتساب)/g,' ').trim();if(!/\p{L}{2}/u.test(x))continue}
+    const dt=/^(?:(?:ال)?تاريخ|يوم)?\D{0,8}(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/.exec(lat(x).trim());if(dt){o.date=`${dt[3]}-${dt[2].padStart(2,'0')}-${dt[1].padStart(2,'0')}`;continue}
+    const nm=NM.exec(norm(x));if(nm&&!/\d/.test(nm[1])){const v=x.trim().split(/\s+/).slice(-nm[1].split(' ').length).join(' ');if(o.kind==='purchase')o.from=v;else o.to=v;continue}
+    if(FW.test(n)){const w=split(x),i=w.findIndex(y=>/^-?\d+(\.\d+)?$/.test(y)),z=i<0?w.map((_,k)=>numWords(w,k)).find(Boolean):{v:+w[i]};if(z){o.foot.push({t:n.replace(/[\d.]+/g,'').replace(/عربون|دفعت/,'مدفوع').trim(),n:String(z.v)});continue}}
+    if(x.split(/\s+/).every(y=>HI.test(norm(y))||/^[^\p{L}\d]+$/u.test(y)))continue;
+    const r=row(x);if(!r)continue;if(r.bad||!r.q&&!r.p){if(/\d/.test(lat(x))||o.lines.length||r.bad)sure=false;o.left.push(x);continue}
+    if(!r.sure)sure=false;o.lines.push({text:r.text,dq:r.q?String(r.q):'',dp:r.p?String(r.p):'',ds:r.s?String(r.s):'',u:r.u})}
+  if(who){if(/^[+\d\s-]{8,}$/.test(who)){const d=who.replace(/\D/g,'').replace(/^20/,'0');o.phone||=d}else if(!o.from&&!o.to)o[o.kind==='purchase'?'from':'to']=who}
+  o.sure=sure&&o.lines.length>0;return o}
+/* الأرقام اللي في الكلام كلها، عشان نتأكد إن الخدمة ما زودتش رقم من عندها */
+export function numsIn(t){const w=split(t),o=new Set();for(let i=0;i<w.length;i++){for(const x of w[i].match(/\d+(?:\.\d+)?/g)||[])o.add(+x);const n=norm(w[i]),b=n[0]==='ب'&&NW[n.slice(1)]!==undefined?numWords([n.slice(1),...w.slice(i+1)]):numWords(w,i);if(b){o.add(b.v);i+=b.n-1}else if(/2$/.test(QU[n]||''))o.add(2)}return o}

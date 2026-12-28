@@ -59,7 +59,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     static final String ORIGIN = "https://mostafa7673.github.io";
     static final String HOME = ORIGIN + "/makhzan/";
-    private static final int ASK_CONTACTS = 1, ASK_CAMERA = 2, PICK_FILE = 3;
+    private static final int ASK_CONTACTS = 1, ASK_CAMERA = 2, PICK_FILE = 3, ASK_MIC = 4;
     private static final int MAX_SHARED = 15_000_000;
     /** How long the website may take to answer before the app opens its own copy. */
     private static final int SLOW = 9000;
@@ -72,6 +72,7 @@ public final class MainActivity extends Activity {
     private Uri photo;
     private String accept = "";
     private PermissionRequest cameraAsk;
+    private PermissionRequest micAsk;
     private JSONObject shared;
     private int contactsAsk = -1;
     /** The next load comes from the app's own copy; this page came from it. Read on the web view's thread. */
@@ -104,7 +105,7 @@ public final class MainActivity extends Activity {
         take(intent);
     }
 
-    /** An invoice that was shared to the program from WhatsApp or another app. It waits here until the page asks for it. */
+    /** An invoice or a voice message that was shared to the program from WhatsApp or another app. It waits here until the page asks for it. */
     private void take(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())
                 || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
@@ -166,7 +167,7 @@ public final class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
-        s.setUserAgentString(s.getUserAgentString() + " MakhzanApp/3");
+        s.setUserAgentString(s.getUserAgentString() + " MakhzanApp/4");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener((url, agent, disposition, type, length) -> openOutside(Uri.parse(url)));
@@ -293,10 +294,23 @@ public final class MainActivity extends Activity {
         @Override
         public void onPermissionRequest(PermissionRequest request) {
             boolean video = false;
-            for (String r : request.getResources()) video |= PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r);
+            boolean audio = false;
+            for (String r : request.getResources()) {
+                video |= PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r);
+                audio |= PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r);
+            }
             Uri from = request.getOrigin();
-            if (!video || !"https".equals(from.getScheme()) || !"mostafa7673.github.io".equals(from.getHost())) {
+            // The page asks for the camera or for the microphone, never for both at once.
+            if (video == audio || !"https".equals(from.getScheme()) || !"mostafa7673.github.io".equals(from.getHost())) {
                 request.deny();
+            } else if (audio) {
+                if (has(Manifest.permission.RECORD_AUDIO)) {
+                    request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                } else {
+                    if (micAsk != null) micAsk.deny();
+                    micAsk = request;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+                }
             } else if (has(Manifest.permission.CAMERA)) {
                 request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             } else {
@@ -342,7 +356,7 @@ public final class MainActivity extends Activity {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             intent.setClipData(ClipData.newRawUri("", photo));
         } else {
-            intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+            intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "audio/*".equals(accept) ? accept : "*/*");
             // Several kinds, such as a photo or a PDF. A file ending such as .json is not a kind that Android knows.
             if (!image && accept.contains(",") && !accept.contains(".")) intent.putExtra(Intent.EXTRA_MIME_TYPES, accept.split(","));
         }
@@ -379,6 +393,10 @@ public final class MainActivity extends Activity {
             if (ok) cameraAsk.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
             else cameraAsk.deny();
             cameraAsk = null;
+        } else if (code == ASK_MIC && micAsk != null) {
+            if (ok) micAsk.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else micAsk.deny();
+            micAsk = null;
         } else if (code == ASK_CONTACTS && contactsAsk >= 0) {
             int id = contactsAsk;
             contactsAsk = -1;
@@ -603,7 +621,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         // Behind the camera's "allow" question the page must stay awake, or it closes the scanner before the answer.
-        if (cameraAsk == null) web.onPause();
+        if (cameraAsk == null && micAsk == null) web.onPause();
         super.onPause();
     }
 
