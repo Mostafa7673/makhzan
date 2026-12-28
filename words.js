@@ -21,15 +21,18 @@ export const numb=t=>{const x=lat(t).replace(/(?:جنيه|ج\.?م\.?|ج|egp|le|l
 export const unitOf=t=>{const n=norm(t);return!n?'':/لف[هات]|^roll/.test(n)?'roll':/كيلو|كجم|^ك$|^kg/.test(n)?'kilo':/متر|^م$|^m$/.test(n)?'meter':/علب|^box/.test(n)?'box':/كرتون|^ctn/.test(n)?'carton':''};
 /* الكلام اللي تحت السطور */
 const FT=[['left',/باقي|متبقي|اجل|due/],['paid',/مدفوع|واصل|دفع|وصل(?!ه)|paid/],['ship',/توصيل|نقل|شحن|مشال|مصاريف شحن|delivery/],['disc',/خصم|discount/],['extra',/ضريب|قيمه مضاف|مصاريف|دمغ|vat|tax/],['total',/اجمال|جمال|مجموع|صافي|total|فقط/]];
-export function foot(list,S,date){const eq=(a,b)=>Math.abs(a-b)<=1,o={ship:0,disc:0,extra:0,paid:0,left:0,total:0,sub:0},big=[];
-  for(const x of list||[]){const v=numb(x?.n);if(isNaN(v)||!v||x.x===true)continue;const t=norm(x.t),neg=/^\s*[-–—]/.test(lat(x.n))||/^[-–—]+$/.test(t),k=FT.find(([,r])=>r.test(t))?.[0];if(k&&k!=='total')o[k]=o[k]&&k==='ship'?o[k]+v:v;else if(neg&&!k)o.disc=v;else big.push(v)}
+export function foot(list,S,date){const eq=(a,b)=>Math.abs(a-b)<=1,o={ship:0,disc:0,extra:0,paid:0,left:0,total:0,sub:0,all:[],end:false},big=o.all;
+  for(const x of list||[]){const v=numb(x?.n);if(isNaN(v)||!v||x.x===true)continue;const t=norm(x.t),neg=/^\s*[-–—]/.test(lat(x.n))||/^[-–—]+$/.test(t),k=FT.find(([,r])=>r.test(t))?.[0];if(k&&k!=='total'){o[k]=o[k]&&k==='ship'?o[k]+v:v;if(k==='disc')o.end=big.length>0}else if(neg&&!k){o.disc=v;o.end=big.length>0}else{big.push(v);o.end=false}}
   if(big.length){o.total=big.at(-1);if(big.length>1)o.sub=big.find(v=>eq(v,S))||0}
   return o}
 /* رقمين شبه بعض: صفر ناقص أو زيادة، أو خانة واحدة مختلفة، أو خانتين جنب بعض */
 export const like=(a,b)=>{a=String(a);b=String(b);if(!+a||!+b)return false;const k=Math.log10(+a/+b);return Math.abs(k-Math.round(k))<1e-9||a.length===b.length&&[...a].filter((c,i)=>c!==b[i]).length<=1||dist(a,b,1)<=1||dist(a.replace(/0+$/,''),b.replace(/0+$/,''),1)<=1};
 /* الإجمالي من السطور والتوصيل. لو كل سطر راكب والرقم اللي اتقرا شبهه، يبقى غلطة قراية والحساب هو الصح */
 export function total(S,o,rowsOk){const eq=(a,b)=>Math.abs(a-b)<=1,T=o.total,all=S+o.ship+o.extra,net=all-o.disc,r=x=>Math.round(x*100)/100;if(!T)return{T:0,disc:o.disc,ok:false,calc:r(net)};
-  if(eq(net,T))return{T,disc:o.disc,ok:true,calc:r(net)};if(o.disc&&eq(all,T))return{T,disc:0,ok:true,calc:r(all)};
+  if(eq(net,T))return{T,disc:o.disc,ok:true,calc:r(net)};
+  /* الورقة فيها مجموع قبل الخصم (المجموع = السطور + الخصم): يبقى الكاتب عدّل السطور بعدها، والخصم محسوب فيها ومايتشالش مرتين */
+  if(o.disc&&(eq(all,T)||eq(all+o.disc,T))){if((o.all||[]).some(v=>eq(v,all+o.disc)))return{T:r(all),disc:0,inc:o.disc,ok:true,calc:r(all)};
+    if(eq(all,T))return o.end?{T:r(net),disc:o.disc,ok:true,calc:r(net)}:{T,disc:0,inc:o.disc,ok:true,calc:r(all)}}
   /* المجموع اللي قبل التوصيل مأكد السطور، أو الفرق أصفار بس. غير كده ممكن يكون فيه سطر ناقص، فبنسأل */
   const z=Math.log10(T/net),zeros=net>0&&Math.abs(z-Math.round(z))<1e-9;if(rowsOk&&(zeros||o.sub&&eq(o.sub,S)&&(like(T,net)||T<net/5)))return{T:r(net),disc:o.disc,ok:true,was:T,calc:r(net)};
   return{T,disc:o.disc,ok:false,calc:r(net)}}
