@@ -91,3 +91,20 @@ export function msg(txt){const o={from:'',to:'',phone:'',date:'',kind:'unknown',
   o.sure=sure&&o.lines.length>0;return o}
 /* الأرقام اللي في الكلام كلها، عشان نتأكد إن الخدمة ما زودتش رقم من عندها */
 export function numsIn(t){const w=split(t),o=new Set();for(let i=0;i<w.length;i++){for(const x of w[i].match(/\d+(?:\.\d+)?/g)||[])o.add(+x);const n=norm(w[i]),b=n[0]==='ب'&&NW[n.slice(1)]!==undefined?numWords([n.slice(1),...w.slice(i+1)]):numWords(w,i);if(b){o.add(b.v);i+=b.n-1}else if(/2$/.test(QU[n]||''))o.add(2)}return o}
+/* كلام OCR (جدول Markdown أو HTML أو سطور عادية) بيتحول لنفس شكل الجداول اللي البرنامج بيفهمها.
+   لو فيه جدول، اللي بره الجدول بناخد منه الإجمالي والخصم والتوصيل بس، عشان رقم الفاتورة والتليفون ما يبقوش أصناف */
+const OCX=/تاريخ|تليفون|تلفون|موبايل|محمول|سجل|بطاقه|عنوان|فاتوره|رقم|date|phone|tel|invoice/,OCF=/^\W*(ال|و)?(ال|ا)?(جمال|مجموع|صافي|خصم|توصيل|نقل|شحن|مشال|ضريب|مدفوع|واصل|باقي|متبقي|total|discount)/;
+export function sheet(txt,cnt){const ent={amp:'&',lt:'<',gt:'>',nbsp:' ',quot:'"'},cl=x=>String(x).replace(/<br\s*\/?>/gi,' ').replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|nbsp|quot);/g,(_,k)=>ent[k]).replace(/\\times/g,'×').replace(/\\?\$|\*\*|__|`/g,'').replace(/\\([|*_#\-.])/g,'$1').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim(),
+  isN=x=>/^-?\d[\d.,]*(\/-?)?$/.test(lat(x).replace(/[,،٬](?=\d{3})/g,'')),out=[],loose=[];let cur=null;const add=c=>{(cur??=[]).push(c)},shut=()=>{if(cur?.length>1||cur?.[0]?.length>2)out.push(cur);else if(cur)loose.push(...cur);cur=null};
+  const src=String(txt||'').replace(/\r/g,'').replace(/<table[\s\S]*?(?:<\/table>|$)/gi,t=>'\n'+[...t.matchAll(/<tr[\s\S]*?(?=<tr|<\/tr>|<\/table>|$)/gi)].map(r=>'|'+[...r[0].matchAll(/<t[dh]([^>]*)>([\s\S]*?)(?=<t[dh]|<\/t[dh]>|$)/gi)].map(c=>cl(c[2]).replace(/\|/g,' ')+'|'.repeat(Math.max(1,+(/colspan="?(\d+)/i.exec(c[1])?.[1]||1)))).join('')).join('\n')+'\n');
+  for(const l of src.split('\n')){if(!l.trim()){continue}
+    if(/^\s*\|/.test(l)||(l.match(/(?<!\\)\|/g)||[]).length>1){if(/^[\s|:\-–—]+$/.test(l)&&/-/.test(l))continue;const c=l.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(cl);if(c.some(Boolean))add(c);continue}
+    shut();const t=l.split(/\t+| {3,}/).map(cl).filter(Boolean);if(t.length)loose.push(t)}
+  shut();
+  /* إجمالي مكتوب رقمين أو أكتر جنب بعض (٢٦ ٠٦٥): مش عارفين الترتيب، فبنسيبه بدل ما نكتب رقم غلط */
+  const ft=x=>{const v=x.match(/\d[\d.,]*/g)||[],g=/(\d[\d.,]*)\s*(?:جنيه|ج(?!\p{L}))/u.exec(x)?.[1]||(v.length===1?v[0]:'');return[x.replace(/[\d.,:=\-–—]+/g,' ').replace(/\s+/g,' ').trim(),g]};
+  /* سطر عادي: الأرقام اللي على الطرفين خانات، واللي في النص من اسم الصنف */
+  const cells=t=>t.length>1&&t.some(isN)?t:(()=>{const w=t.join(' ').split(' '),a=[],b=[];while(w.length>1&&isN(w.at(-1)))b.unshift(w.pop());while(w.length>1&&isN(w[0]))a.push(w.shift());return[...a,w.join(' '),...b]})();
+  const rows=loose.filter(t=>{const s=t.join(' '),n=norm(s);if(OCF.test(n))return/\d/.test(n);return!out.length&&/\p{L}{2}/u.test(s)&&!OCX.test(n)&&!/\d{8}/.test(n.replace(/[ -]/g,''))&&(cnt||/\d/.test(n))}).map(t=>OCF.test(norm(t.join(' ')))?ft(lat(t.join(' '))):cells(t)).filter(r=>cnt||r.some(isN));
+  const T=(g,w)=>({columnCount:w,cells:g.flatMap((r,i)=>r.map((content,k)=>({rowIndex:i,columnIndex:k,content})).filter(c=>c.content))});
+  return{content:cl(src.split('\n').filter(l=>!OCF.test(norm(l))||!/^\D*\d[\d.,]*\s+\d/.test(lat(l))).join('\n').replace(/[|\n\t]+/g,' ')),tables:[...out.map(g=>T(g,Math.max(...g.map(r=>r.length)))),...(rows.length?[T(rows,0)]:[])]}}
